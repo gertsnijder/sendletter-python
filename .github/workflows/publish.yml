@@ -1,0 +1,40 @@
+# Publishes to PyPI with attestations, using trusted publishing.
+#
+# No API token. PyPI's trusted publishing is configured on the project to accept
+# this repository and this workflow, and the identity comes from the OIDC token
+# GitHub mints for the run. It replaces the usual pattern of a long-lived
+# upload token in repository secrets, which is a credential that outlives
+# whoever created it and that nobody remembers to rotate.
+name: Publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: python -m pip install --upgrade build
+
+      - run: python -m build
+
+      # Fails the run rather than uploading something malformed: twine check
+      # catches a README that PyPI will refuse to render, which otherwise
+      # becomes a released version with a blank project page.
+      - run: python -m pip install --upgrade twine && python -m twine check dist/*
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
