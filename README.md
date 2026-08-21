@@ -99,6 +99,24 @@ for letter in client.all(mode="live"):      # walks every page for you
     ...
 ```
 
+## Invoices and credit notes
+
+Every paid live letter receives its invoice number at payment time. Test
+letters never consume the statutory series. A full refund keeps that invoice
+and adds a separately numbered negative credit note.
+
+```python
+from pathlib import Path
+
+invoice = client.list_invoices()["data"][0]
+Path("invoice.pdf").write_bytes(client.download_invoice(invoice["id"]))
+
+if invoice["creditNote"]:
+    Path("credit-note.pdf").write_bytes(
+        client.download_credit_note(invoice["creditNote"]["id"])
+    )
+```
+
 ## Checking before you spend
 
 ```python

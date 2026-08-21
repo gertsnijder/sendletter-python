@@ -19,10 +19,11 @@ import json
 import time
 from dataclasses import dataclass
 from typing import Any, Iterator, Literal, Optional
+from urllib.parse import quote
 
 import requests
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __all__ = [
     "SendLetter",
     "SendLetterError",
@@ -148,6 +149,7 @@ class SendLetter:
         colour: bool = False,
         duplex: bool = True,
         locale: str = "nl",
+        organization_id: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> dict[str, Any]:
         """Post a letter.
@@ -159,6 +161,13 @@ class SendLetter:
         Pass ``idempotency_key`` on anything that might be retried. A repeat
         with the same key returns the original letter instead of a second
         envelope, which is what makes a retry after a timeout safe.
+
+        ``organization_id`` bills the letter to an organisation instead of this
+        key's own wallet. Leave it out for a personal letter, which is what
+        every call without it has always meant. Naming an organisation this
+        account may not spend is refused with 403 rather than charged to you:
+        the letter would already be delivered by the time a wrong charge showed
+        up on a statement.
         """
         given = [v for v in (text, file_base64, file_url) if v]
         if len(given) != 1:
@@ -180,6 +189,8 @@ class SendLetter:
             body["fileUrl"] = file_url
         if subject:
             body["subject"] = subject
+        if organization_id:
+            body["organizationId"] = organization_id
         if idempotency_key:
             body["idempotencyKey"] = idempotency_key
 
@@ -231,6 +242,38 @@ class SendLetter:
             raise _to_error(response)
         return response.content
 
+    # -- financial documents -------------------------------------------
+
+    def list_invoices(
+        self,
+        *,
+        limit: int = 25,
+        before: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """List real invoices. Test letters never consume a number."""
+        params: dict[str, Any] = {"limit": limit}
+        if before:
+            params["before"] = before
+        return self._request("GET", "/api/v1/invoices", params=params)
+
+    def all_invoices(self, *, limit: int = 25) -> Iterator[dict[str, Any]]:
+        """Every invoice, page by page, without exposing cursor handling."""
+        before = None
+        while True:
+            page = self.list_invoices(limit=limit, before=before)
+            yield from page.get("data", [])
+            before = page.get("nextCursor")
+            if not before:
+                return
+
+    def download_invoice(self, invoice_id: str) -> bytes:
+        return self._download_financial(f"/api/v1/invoices/{quote(invoice_id, safe='')}/pdf")
+
+    def download_credit_note(self, credit_note_id: str) -> bytes:
+        return self._download_financial(
+            f"/api/v1/credit-notes/{quote(credit_note_id, safe='')}/pdf"
+        )
+
     # -- checks ----------------------------------------------------------
 
     def validate_address(self, address: Address | dict[str, Any]) -> dict[str, Any]:
@@ -276,6 +319,12 @@ class SendLetter:
         if not response.ok:
             raise _to_error(response)
         return response.json()
+
+    def _download_financial(self, path: str) -> bytes:
+        response = self._raw("GET", path)
+        if not response.ok:
+            raise _to_error(response)
+        return response.content
 
     def _raw(
         self,
