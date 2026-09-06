@@ -23,7 +23,7 @@ from urllib.parse import quote
 
 import requests
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 __all__ = [
     "SendLetter",
     "SendLetterError",
@@ -151,6 +151,7 @@ class SendLetter:
         locale: str = "nl",
         organization_id: Optional[str] = None,
         idempotency_key: Optional[str] = None,
+        expected_total_cents: Optional[int] = None,
     ) -> dict[str, Any]:
         """Post a letter.
 
@@ -169,6 +170,36 @@ class SendLetter:
         the letter would already be delivered by the time a wrong charge showed
         up on a statement.
         """
+        body = self._letter_body(sender=sender, recipient=recipient, text=text,
+            file_base64=file_base64, file_url=file_url, subject=subject,
+            product=product, colour=colour, duplex=duplex, locale=locale,
+            organization_id=organization_id, idempotency_key=idempotency_key)
+        if expected_total_cents is not None:
+            if type(expected_total_cents) is not int or expected_total_cents < 0:
+                raise ValueError("expected_total_cents must be a nonnegative integer")
+            body["expectedTotalCents"] = expected_total_cents
+        return self._request("POST", "/api/v1/letters", body)
+
+    def prepare(self, *, idempotency_key: str, **kwargs: Any) -> dict[str, Any]:
+        """Render and price without charging or posting.
+
+        Accepts the same letter fields as send(), except expected_total_cents.
+        Review the PDF and totalCents, then send the same input and key with
+        expected_total_cents set to the approved price.
+        """
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+            raise ValueError("Preparation requires a stable idempotency_key")
+        body = self._letter_body(idempotency_key=idempotency_key, **kwargs)
+        return self._request("POST", "/api/v1/letters/prepare", body)
+
+    @staticmethod
+    def _letter_body(*, sender: Address | dict[str, Any],
+        recipient: Address | dict[str, Any], text: Optional[str] = None,
+        file_base64: Optional[str] = None, file_url: Optional[str] = None,
+        subject: Optional[str] = None, product: Product = "standard",
+        colour: bool = False, duplex: bool = True, locale: str = "nl",
+        organization_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None) -> dict[str, Any]:
         given = [v for v in (text, file_base64, file_url) if v]
         if len(given) != 1:
             raise ValueError("Provide exactly one of text, file_base64 or file_url")
@@ -194,7 +225,7 @@ class SendLetter:
         if idempotency_key:
             body["idempotencyKey"] = idempotency_key
 
-        return self._request("POST", "/api/v1/letters", body)
+        return body
 
     def get(self, letter_id: str) -> dict[str, Any]:
         return self._request("GET", f"/api/v1/letters/{letter_id}")

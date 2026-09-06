@@ -1,6 +1,6 @@
 [project]
 name = "sendletter"
-version = "1.1.0"
+version = "1.2.0"
 description = "Send real, physical letters by post. Print, frank and deliver across Europe, including registered mail with proof of posting."
 readme = "README.md"
 requires-python = ">=3.9"

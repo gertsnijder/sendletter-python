@@ -10,9 +10,10 @@ pip install sendletter
 ```python
 from sendletter import SendLetter, Address
 
-client = SendLetter("sk_live_...")
+client = SendLetter("sk_test_...")
 
-letter = client.send(
+fields = dict(
+    idempotency_key="invoice-2026-0042-reminder-1",
     sender=Address(
         company="Twilper",
         name="Gert Snijder",
@@ -33,6 +34,15 @@ letter = client.send(
     text="Beste heer De Vries,\n\nBijgaand de herinnering voor factuur 2026-0042.",
 )
 
+prepared = client.prepare(**fields)
+print(prepared["id"], prepared["pages"], prepared["totalCents"])
+pdf = client.download(prepared["id"])
+```
+
+Show the PDF and exact total to the user. After approval, send with the same input and key:
+
+```python
+letter = client.send(**fields, expected_total_cents=prepared["totalCents"])
 print(letter["id"], letter["status"], letter["totalCents"])
 ```
 
